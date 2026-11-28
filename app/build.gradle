@@ -1,5 +1,21 @@
 apply plugin: 'com.android.application'
 
+// Release signing. The keystore lives outside the repository; its password comes from the
+// environment (YTM_KEYSTORE_PASSWORD) or the macOS Keychain (service "ytmlegacy-release-keystore").
+// Without either, release builds are signed with the debug key.
+def releaseKeystore = file(System.getenv('YTM_KEYSTORE') ?: "${System.getProperty('user.home')}/.android/ytmlegacy-release.jks")
+def releasePassword = { ->
+    def env = System.getenv('YTM_KEYSTORE_PASSWORD')
+    if (env) return env
+    try {
+        def p = ['security', 'find-generic-password', '-s', 'ytmlegacy-release-keystore', '-w'].execute()
+        def out = p.text.trim()
+        return p.waitFor() == 0 && out ? out : null
+    } catch (ignored) {
+        return null
+    }
+}
+
 android {
     namespace 'com.ytmlegacy.android'
     compileSdk 33
@@ -23,6 +39,18 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    signingConfigs {
+        release {
+            def pw = releaseKeystore.exists() ? releasePassword() : null
+            if (pw) {
+                storeFile releaseKeystore
+                storePassword pw
+                keyAlias 'ytmlegacy'
+                keyPassword pw
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
@@ -32,9 +60,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // Signed with the local debug key so the APK installs straight away; replace with
-            // your own release key before publishing.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release.storeFile != null ? signingConfigs.release : signingConfigs.debug
         }
     }
 
