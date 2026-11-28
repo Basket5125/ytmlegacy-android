@@ -86,6 +86,7 @@ public final class SearchScreen extends ListScreen {
             });
             chipViews.add(chip);
             row.addView(chip);
+            if (i == 2 && !Prefs.get(act).searchVideos()) chip.setVisibility(View.GONE);
         }
         chips.addView(row);
         box.addView(chips);
@@ -234,6 +235,7 @@ public final class SearchScreen extends ListScreen {
             @Override
             protected void done(Page page) {
                 if (!q.equals(query) || !f.equals(FILTERS[filter])) return;
+                stripVideos(page.sections);
                 main = page.mainList();
                 List<Rows.Row> rows = Rows.fromPage(page, false);
                 if (rows.isEmpty()) rows.add(Rows.message(act.getString(R.string.no_results), false, null, null));
@@ -246,6 +248,21 @@ public final class SearchScreen extends ListScreen {
                 showError(e);
             }
         });
+    }
+
+    /** Drops music videos unless they are wanted (Settings → Content). */
+    private void stripVideos(List<Page.Section> sections) {
+        if (Prefs.get(act).searchVideos() || FILTERS[filter].equals(InnerTube.FILTER_VIDEOS)) return;
+        java.util.Iterator<Page.Section> it = sections.iterator();
+        while (it.hasNext()) {
+            Page.Section s = it.next();
+            java.util.Iterator<com.ytmlegacy.android.yt.Item> items = s.items.iterator();
+            while (items.hasNext()) {
+                com.ytmlegacy.android.yt.Item i = items.next();
+                if (i.type == com.ytmlegacy.android.yt.Item.VIDEO) items.remove();
+            }
+            if (s.items.isEmpty() && s.continuation.length() == 0) it.remove();
+        }
     }
 
     @Override
@@ -268,6 +285,9 @@ public final class SearchScreen extends ListScreen {
                 if (from != main) return;
                 from.continuation = more.continuation;
                 from.legacyContinuation = more.legacyContinuation;
+                List<Page.Section> one = new ArrayList<Page.Section>();
+                one.add(more);
+                stripVideos(one);
                 List<Rows.Row> rows = new ArrayList<Rows.Row>();
                 Rows.addSection(rows, more, false);
                 moreLoaded(rows);

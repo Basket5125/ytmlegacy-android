@@ -96,8 +96,7 @@ final class LegacyRemote implements Remote {
             e.putLong(MediaMetadataRetriever.METADATA_KEY_DURATION, durationMs);
             if (art != null && showArt) {
                 // The editor may recycle the bitmap it is given; hand it a copy.
-                // RGB_565 halves the bytes sent to the lock screen.
-                Bitmap copy = art.copy(Bitmap.Config.RGB_565, false);
+                Bitmap copy = art.copy(Bitmap.Config.ARGB_8888, false);
                 if (copy != null) e.putBitmap(RemoteControlClient.MetadataEditor.BITMAP_KEY_ARTWORK, copy);
             }
             e.apply();

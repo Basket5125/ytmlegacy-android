@@ -276,6 +276,8 @@ public final class PlayerService extends Service implements Remote.Commands {
     private int restoredPosition;
     private long sleepAt;
     private boolean sleepEndOfTrack;
+    /** Sleep timer ends on whole songs: none is cut, none starts that would not fit. */
+    private boolean sleepWholeSongs;
     /** Cover for the lock screen / MediaSession (≤ 320 px) and for the notification (≤ 128 px). */
     private Bitmap art;
     private Bitmap notificationArt;
@@ -430,6 +432,41 @@ public final class PlayerService extends Service implements Remote.Commands {
         updateWidget();
     }
 
+    // ------------------------------------------------------------------ "now playing" broadcasts
+
+    private String metaState = "";
+
+    /**
+     * The song as the stock music app announces it. Car stereos and the Bluetooth (AVRCP) code
+     * of many phones (Samsung's on 4.x among them) read title, artist, album and length from
+     * these; scrobblers and lock-screen apps do too.
+     */
+    private void broadcastMeta() {
+        Song s = queue.current();
+        if (s == null) return;
+        long duration = duration();
+        String state = s.videoId + "|" + wantPlaying + "|" + duration;
+        if (state.equals(metaState)) return;
+        boolean songChanged = !metaState.startsWith(s.videoId + "|");
+        metaState = state;
+        for (String action : songChanged
+                ? new String[]{"com.android.music.metachanged", "com.android.music.playstatechanged"}
+                : new String[]{"com.android.music.playstatechanged"}) {
+            Intent i = new Intent(action);
+            i.putExtra("id", (long) s.videoId.hashCode());
+            i.putExtra("track", s.title);
+            i.putExtra("artist", s.artist);
+            i.putExtra("album", s.album);
+            i.putExtra("playing", wantPlaying);
+            i.putExtra("duration", duration);
+            i.putExtra("position", (long) position());
+            i.putExtra("ListSize", (long) queue.size());
+            i.putExtra("ListPosition", (long) queue.position());
+            i.putExtra("package", getPackageName());
+            sendBroadcast(i);
+        }
+    }
+
     // ------------------------------------------------------------------ widget
 
     private String widgetState = "";
@@ -475,6 +512,7 @@ public final class PlayerService extends Service implements Remote.Commands {
         background.shutdown();
         prefetcher.shutdown();
         classicLoader.shutdown();
+        cacher.shutdownNow();
         super.onDestroy();
     }
 
@@ -707,10 +745,31 @@ public final class PlayerService extends Service implements Remote.Commands {
     }
 
     public void setSleepTimer(int minutes) {
+        setSleepTimer(minutes, false);
+    }
+
+    public void setSleepTimer(int minutes, boolean wholeSongs) {
         sleepEndOfTrack = minutes < 0;
         sleepAt = minutes > 0 ? SystemClock.elapsedRealtime() + minutes * 60000L : 0;
+        sleepWholeSongs = wholeSongs && minutes > 0;
         applyVolumeAll();
         stateChanged(false);
+    }
+
+    /**
+     * True when playback should stop after the current song: "end of song" was chosen, or the
+     * timer ends on whole songs and the next one would not fit in the time left.
+     */
+    private boolean sleepStopsAfterCurrent() {
+        if (sleepEndOfTrack) return true;
+        if (sleepAt == 0 || !sleepWholeSongs) return false;
+        long now = SystemClock.elapsedRealtime();
+        long currentLeft = cur == null ? 0 : Math.max(0, cur.duration() - cur.position());
+        long timeAfterCurrent = sleepAt - now - currentLeft;
+        int n = queue.nextIndex(repeat);
+        Song next = n >= 0 ? queue.at(n) : null;
+        long nextMs = next == null ? 0 : (next.durationSec > 0 ? next.durationSec * 1000L : 210000L);
+        return nextMs > timeAfterCurrent;
     }
 
     // ------------------------------------------------------------------ transport
@@ -940,8 +999,10 @@ public final class PlayerService extends Service implements Remote.Commands {
 
     /** Moves on after a song ended (auto) or was skipped. */
     private void advance(boolean auto) {
-        if (auto && sleepEndOfTrack) {
+        if (auto && sleepStopsAfterCurrent()) {
             sleepEndOfTrack = false;
+            sleepAt = 0;
+            sleepWholeSongs = false;
             int n = queue.nextIndex(repeat);
             if (n >= 0 && n != queue.position()) {
                 playAt(n, false, 0);
@@ -1073,7 +1134,7 @@ public final class PlayerService extends Service implements Remote.Commands {
         if (t == null || !t.prepared || t.released) return;
         float v = t.fade * duck;
         if (prefs.normalize()) v *= Gains.get(this, t.song.videoId);
-        if (sleepAt > 0) {
+        if (sleepAt > 0 && !sleepWholeSongs) {
             long left = sleepAt - SystemClock.elapsedRealtime();
             if (left < 10000) v *= Math.max(0f, left / 10000f);
         }
@@ -1167,9 +1228,17 @@ public final class PlayerService extends Service implements Remote.Commands {
             long left = sleepAt - SystemClock.elapsedRealtime();
             if (left <= 0) {
                 sleepAt = 0;
-                pause();
-                applyVolumeAll();
-            } else if (left < 10000) {
+                if (sleepWholeSongs && isPlaying()) {
+                    // Time is up inside a song: let it finish, then stop.
+                    sleepWholeSongs = false;
+                    sleepEndOfTrack = true;
+                    stateChanged(false);
+                } else {
+                    sleepWholeSongs = false;
+                    pause();
+                    applyVolumeAll();
+                }
+            } else if (left < 10000 && !sleepWholeSongs) {
                 applyVolumeAll();
             }
         }
@@ -1186,7 +1255,7 @@ public final class PlayerService extends Service implements Remote.Commands {
         int dur = cur.duration();
         if (dur <= 0) return;
         int n = queue.nextIndex(repeat);
-        boolean hasNext = n >= 0 && n != queue.position() && !sleepEndOfTrack;
+        boolean hasNext = n >= 0 && n != queue.position() && !sleepStopsAfterCurrent();
         int fadeMs = prefs.crossfade() ? prefs.crossfadeSeconds() * 1000 : 0;
         if (hasNext && nxt == null && !crossfading && dur - pos < fadeMs + 20000) {
             Song s = queue.at(n);
@@ -1324,6 +1393,46 @@ public final class PlayerService extends Service implements Remote.Commands {
                     }
                 }
                 if (current != null) loadArt(current);
+            }
+        });
+    }
+
+    private final ExecutorService cacher = Executors.newSingleThreadExecutor();
+
+    /** Downloads the rest of the queue into the cache, one song after another. */
+    public void cacheQueue() {
+        final List<Song> songs = new ArrayList<Song>();
+        List<Song> all = queue.snapshot();
+        for (int i = Math.max(0, queue.position()); i < all.size(); i++) songs.add(all.get(i));
+        final boolean classic = prefs.needClassicMp4();
+        cacher.execute(new Runnable() {
+            @Override
+            public void run() {
+                AudioCache cache = AudioCache.get(PlayerService.this);
+                int done = 0;
+                for (Song s : songs) {
+                    if (!prefs.cacheEnabled()) break;
+                    int q = qualityFor(s);
+                    if (Library.get(PlayerService.this).isDownloaded(s.videoId)
+                            || cache.cached(s.videoId, Streams.itagsFor(q)) != null) {
+                        done++;
+                        continue;
+                    }
+                    try {
+                        Streams.Stream st = Streams.get(PlayerService.this).resolve(s.videoId, q, !classic);
+                        if (cache.fetch(st).awaitComplete(240000)) done++;
+                    } catch (Exception e) {
+                        Log.i(TAG, "cache queue " + s.videoId + ": " + e.getMessage());
+                    }
+                }
+                final int cached = done;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.widget.Toast.makeText(PlayerService.this,
+                                getString(R.string.queue_cached, cached), android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
             }
         });
     }
@@ -1480,12 +1589,23 @@ public final class PlayerService extends Service implements Remote.Commands {
     /** {@code force}: load again even if this song's art is there (the size setting changed). */
     private void loadArt(final Song s, boolean force) {
         if ((!force && s.videoId.equals(artFor)) || s.thumb.length() == 0) return;
-        // Sizes follow the cover-quality setting (Wi-Fi / mobile), within what may cross Binder
-        // (1 MB per transaction): MediaSession scales to at most 320 dp itself; the 4.x lock
-        // screen gets at most 512 px, sent as RGB_565 (~0.5 MB).
+        // Sizes follow the cover-quality setting (Wi-Fi / mobile). MediaSession scales to at
+        // most 320 dp itself; the 4.x lock screen gets up to the screen width; notification and
+        // widget art stays small because RemoteViews bitmaps are copied inline.
         Images images = Images.get(this);
         float density = getResources().getDisplayMetrics().density;
-        int lockPx = Build.VERSION.SDK_INT >= 21 ? images.px(213, (int) (320 * density)) : images.px(171, 512);
+        int lockPx;
+        if (Build.VERSION.SDK_INT >= 21) {
+            lockPx = images.px(213, (int) (320 * density));
+        } else if (Build.VERSION.SDK_INT >= 14) {
+            // The 4.x lock screen shows the cover across the whole screen. From 4.0 on, big
+            // bitmaps travel in shared memory, so it can be screen-wide (at "High": full width).
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int screen = Math.min(1080, Math.min(dm.widthPixels, dm.heightPixels));
+            lockPx = images.px(screen / density / 1.5f, screen);
+        } else {
+            lockPx = images.px(64, 192); // Android 2.x: no lock-screen art, only the notification
+        }
         int iconPx = images.px(64, Build.VERSION.SDK_INT >= 21 ? 256 : 192);
         Bitmap loaded = images.loadSync(s.thumb, lockPx);
         final Bitmap b = scaled(loaded, lockPx);
@@ -1542,17 +1662,27 @@ public final class PlayerService extends Service implements Remote.Commands {
         return isPlaying() ? Remote.PLAYING : Remote.PAUSED;
     }
 
+    /** Song, length and cover last sent to the lock screen / MediaSession. */
+    private String remoteMeta = "";
+
     private void updateControls(boolean trackChanged) {
         updateWidget();
+        broadcastMeta();
         Song s = queue.current();
         if (s == null) return;
         if (!s.videoId.equals(artFor)) {
             if (trackChanged) art = null;
         }
         if (remote != null) {
+            // Metadata goes out again when the length becomes known after loading (car stereos
+            // and Bluetooth (AVRCP) show it), or when the cover arrives.
+            boolean hasArt = s.videoId.equals(artFor);
+            String key = s.videoId + "|" + duration() + "|" + hasArt;
+            boolean metaChanged = trackChanged || !key.equals(remoteMeta);
+            remoteMeta = key;
             try {
                 remote.update(remoteState(), position(), duration(), s.title, s.artist, s.album,
-                        s.videoId.equals(artFor) ? art : null, trackChanged);
+                        hasArt ? art : null, metaChanged);
             } catch (RuntimeException e) {
                 Log.w(TAG, "remote: " + e);
             }

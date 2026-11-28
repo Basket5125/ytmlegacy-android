@@ -41,6 +41,7 @@ public final class Rows {
         public String subtitle = "";
         public Item item;
         public Item item2;
+        public Item item3;
         public List<Item> items;
         public Page.Section section;
         /** For songs of a list: the whole list and this song's index, so a tap plays the list. */
@@ -54,6 +55,8 @@ public final class Rows {
         public Object tag;
         /** A carousel's cards, built once and kept (inflating them while scrolling made lists stutter). */
         View view;
+        /** Its covers were queued behind the ones on screen (built ahead, not yet shown). */
+        boolean imagesLater;
 
         public Song song() {
             return item == null ? null : item.song;
@@ -145,12 +148,18 @@ public final class Rows {
             return;
         }
         if (s.style == Page.Section.TILES) {
-            for (int i = 0; i < s.items.size(); i += 2) {
+            // Two per row. Exactly three (Explore's "New releases / Charts / Moods & genres")
+            // share one row; any other odd count ends with one tile across the full width.
+            int n = s.items.size();
+            for (int i = 0; i < n; ) {
+                int take = n == 3 ? 3 : Math.min(2, n - i);
                 Row r = new Row();
                 r.type = TILES;
                 r.item = s.items.get(i);
-                r.item2 = i + 1 < s.items.size() ? s.items.get(i + 1) : null;
+                r.item2 = take > 1 ? s.items.get(i + 1) : null;
+                r.item3 = take > 2 ? s.items.get(i + 2) : null;
                 rows.add(r);
+                i += take;
             }
             return;
         }
@@ -206,7 +215,8 @@ public final class Rows {
                 }
                 for (Row r : rows) {
                     if (r.type == CAROUSEL && r.view == null) {
-                        buildCarousel(r, lastParent);
+                        buildCarousel(r, lastParent, true);
+                        premeasure(r.view, lastParent);
                         handler.postDelayed(this, 16);
                         return;
                     }
@@ -340,11 +350,35 @@ public final class Rows {
         }
 
         private View carousel(final Row row, View v, ViewGroup parent) {
-            if (row.view == null) buildCarousel(row, parent);
+            if (row.view == null) {
+                buildCarousel(row, parent, false);
+            } else if (row.imagesLater) {
+                // Built ahead with its covers queued last; now on screen they come first.
+                row.imagesLater = false;
+                LinearLayout holder = (LinearLayout) row.view.findViewById(R.id.carousel_items);
+                int px = Images.get(context).px(126, 720);
+                for (int i = 0; i < holder.getChildCount() && i < row.items.size(); i++) {
+                    Images.get(context).load((ImageView) holder.getChildAt(i).findViewById(R.id.card_art),
+                            row.items.get(i).thumb, px, placeholder, false);
+                }
+            }
             return row.view;
         }
 
-        private void buildCarousel(final Row row, ViewGroup parent) {
+        /**
+         * Measures and lays out a carousel built ahead, the way the list will: the text layouts of
+         * its few dozen cards are then ready instead of being made in the frame it scrolls in.
+         */
+        private void premeasure(View v, ViewGroup list) {
+            int w = list.getWidth() - list.getPaddingLeft() - list.getPaddingRight();
+            if (w <= 0) return;
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            v.layout(0, 0, w, v.getMeasuredHeight());
+        }
+
+        private void buildCarousel(final Row row, ViewGroup parent, boolean ahead) {
+            row.imagesLater = ahead;
             View v = inflater.inflate(R.layout.row_carousel, parent, false);
             v.setHorizontalFadingEdgeEnabled(false); // fading edges cost a layer per frame
             LinearLayout holder = (LinearLayout) v.findViewById(R.id.carousel_items);
@@ -354,7 +388,7 @@ public final class Rows {
                 ((TextView) card.findViewById(R.id.card_title)).setText(item.title);
                 ((TextView) card.findViewById(R.id.card_subtitle)).setText(
                         item.subtitle.length() > 0 ? item.subtitle : typeName(item.type));
-                Images.get(context).load((ImageView) card.findViewById(R.id.card_art), item.thumb, px, placeholder);
+                Images.get(context).load((ImageView) card.findViewById(R.id.card_art), item.thumb, px, placeholder, ahead);
                 card.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View view) {
@@ -377,13 +411,14 @@ public final class Rows {
             if (v == null) v = inflater.inflate(R.layout.row_tiles, parent, false);
             bindTile((TextView) v.findViewById(R.id.tile_1), row.item);
             bindTile((TextView) v.findViewById(R.id.tile_2), row.item2);
+            bindTile((TextView) v.findViewById(R.id.tile_3), row.item3);
             return v;
         }
 
         @SuppressWarnings("deprecation")
         private void bindTile(TextView t, final Item item) {
             if (item == null) {
-                t.setVisibility(View.INVISIBLE);
+                t.setVisibility(View.GONE);
                 t.setOnClickListener(null);
                 return;
             }

@@ -12,7 +12,11 @@ import java.util.Locale;
 public final class Lang {
 
     /** Language codes offered in Settings; "" = follow the phone. */
-    public static final String[] CODES = {"", "en", "pl"};
+    public static final String[] CODES = {"", "en", "de", "es", "fr", "it", "pl", "pt", "uk"};
+
+    /** Each language in its own name, matching CODES (index 0 is "Phone language", translated). */
+    public static final String[] NAMES = {"", "English", "Deutsch", "Español", "Français", "Italiano", "Polski",
+            "Português", "Українська"};
 
     private static Locale systemLocale;
 
@@ -50,7 +54,10 @@ public final class Lang {
     @TargetApi(17)
     private static final class Jb {
         static Context wrap(Context base, Locale locale) {
-            Configuration c = new Configuration(base.getResources().getConfiguration());
+            // Only the language is overridden. A full copy would freeze everything else as it is
+            // now (orientation, screen size), and landscape layouts would never be used.
+            Configuration c = new Configuration();
+            c.fontScale = 0; // "not set": keep the user's font size
             c.setLocale(locale);
             return base.createConfigurationContext(c);
         }

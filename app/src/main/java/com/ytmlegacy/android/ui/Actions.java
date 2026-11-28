@@ -578,6 +578,52 @@ public final class Actions {
         menu(name, labels, choices);
     }
 
+    // ------------------------------------------------------------------ queue
+
+    /** Stores the rest of the queue in the cache, after checking that the cache can hold it. */
+    public void cacheQueue() {
+        final PlayerService p = act.player();
+        if (p == null) return;
+        final com.ytmlegacy.android.data.Prefs prefs = com.ytmlegacy.android.data.Prefs.get(act);
+        List<Song> all = p.queueSnapshot();
+        int from = Math.max(0, p.queuePosition());
+        long seconds = 0;
+        int count = 0;
+        for (int i = from; i < all.size(); i++) {
+            seconds += all.get(i).durationSec > 0 ? all.get(i).durationSec : 240;
+            count++;
+        }
+        if (count == 0) return;
+        // About 16 KB per second at the normal quality (AAC 128 kbps).
+        int kbps = prefs.quality() == com.ytmlegacy.android.data.Prefs.Q_LOW ? 6 : 17;
+        long bytes = seconds * kbps * 1024L;
+        final int songs = count;
+        if (!prefs.cacheEnabled()) {
+            Ui.dialog(act).setMessage(R.string.queue_cache_off)
+                    .setPositiveButton(R.string.enable, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            prefs.setCacheEnabled(true);
+                            p.cacheQueue();
+                            Ui.toast(act, act.getString(R.string.queue_caching, songs));
+                        }
+                    }).setNegativeButton(R.string.cancel, null).show();
+            return;
+        }
+        String message = act.getString(R.string.queue_cache_q, songs, Ui.size(bytes));
+        if (bytes > prefs.cacheMb() * 1024L * 1024L * 9 / 10) {
+            message += "\n\n" + act.getString(R.string.queue_cache_big, prefs.cacheMb() + " MB");
+        }
+        Ui.dialog(act).setTitle(R.string.queue_cache).setMessage(message)
+                .setPositiveButton(R.string.ok, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        p.cacheQueue();
+                        Ui.toast(act, act.getString(R.string.queue_caching, songs));
+                    }
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
     // ------------------------------------------------------------------ lyrics, timer
 
     @SuppressWarnings("deprecation")
@@ -622,26 +668,60 @@ public final class Actions {
     public void sleepTimer() {
         final PlayerService p = act.player();
         if (p == null) return;
+        final com.ytmlegacy.android.data.Prefs prefs = com.ytmlegacy.android.data.Prefs.get(act);
         final int[] minutes = {0, 5, 10, 15, 30, 45, 60, 90, 120, -1};
-        List<String> labels = new ArrayList<String>();
-        for (int m : minutes) {
-            if (m == 0) labels.add(act.getString(R.string.sleep_off));
-            else if (m < 0) labels.add(act.getString(R.string.sleep_end_of_track));
-            else labels.add(act.getString(R.string.sleep_minutes, m));
-        }
         long left = p.sleepRemaining();
         String title = act.getString(R.string.sleep_timer);
-        if (left > 0) title += " • " + Song.formatTime(left / 1000);
-        else if (left < 0) title += " • " + act.getString(R.string.sleep_end_of_track);
-        AlertDialog.Builder b = Ui.dialog(act).setTitle(title);
-        b.setItems(labels.toArray(new CharSequence[labels.size()]), new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                p.setSleepTimer(minutes[which]);
-                if (minutes[which] > 0) {
-                    Ui.toast(act, act.getString(R.string.sleep_set, act.getString(R.string.sleep_minutes, minutes[which])));
+        if (left > 0) title += " \u2022 " + Song.formatTime(left / 1000);
+        else if (left < 0) title += " \u2022 " + act.getString(R.string.sleep_end_of_track);
+
+        // A list of times with the "whole songs" option above it (a plain item list cannot hold it).
+        android.widget.LinearLayout box = new android.widget.LinearLayout(act);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Ui.dp(act, 16);
+        final android.widget.CheckBox whole = new android.widget.CheckBox(act);
+        whole.setText(R.string.sleep_whole_songs);
+        whole.setChecked(prefs.sleepWholeSongs());
+        whole.setButtonDrawable(R.drawable.check_dark);
+        if (android.os.Build.VERSION.SDK_INT < 11 || MainActivity.isDarkTheme(act)) whole.setTextColor(0xFFFFFFFF);
+        else whole.setButtonDrawable(R.drawable.check_light);
+        whole.setPadding(whole.getPaddingLeft() + Ui.dp(act, 8), pad / 2, pad, pad / 2);
+        box.addView(whole);
+        TextView hint = new TextView(act);
+        hint.setText(R.string.sleep_whole_songs_sum);
+        hint.setTextSize(12);
+        hint.setTextColor(0xFF8E9AA4);
+        hint.setPadding(pad, 0, pad, pad / 2);
+        box.addView(hint);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(act);
+        android.widget.LinearLayout items = new android.widget.LinearLayout(act);
+        items.setOrientation(android.widget.LinearLayout.VERTICAL);
+        scroll.addView(items);
+        box.addView(scroll);
+        final AlertDialog[] dialog = new AlertDialog[1];
+        for (final int m : minutes) {
+            TextView item = new TextView(act);
+            item.setText(m == 0 ? act.getString(R.string.sleep_off) : m < 0 ? act.getString(R.string.sleep_end_of_track)
+                    : act.getString(R.string.sleep_minutes, m));
+            item.setTextSize(17);
+            item.setMinHeight(Ui.dp(act, 48));
+            item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            item.setPadding(pad, 0, pad, 0);
+            if (android.os.Build.VERSION.SDK_INT < 11 || MainActivity.isDarkTheme(act)) item.setTextColor(0xFFFFFFFF);
+            item.setBackgroundResource(R.drawable.item_bg_dark);
+            item.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    prefs.setSleepWholeSongs(whole.isChecked());
+                    p.setSleepTimer(m, whole.isChecked());
+                    if (m > 0) {
+                        Ui.toast(act, act.getString(R.string.sleep_set, act.getString(R.string.sleep_minutes, m)));
+                    }
+                    if (dialog[0] != null) dialog[0].dismiss();
                 }
-            }
-        }).show();
+            });
+            items.addView(item);
+        }
+        dialog[0] = Ui.dialog(act).setTitle(title).setView(box).setNegativeButton(R.string.cancel, null).show();
     }
 }

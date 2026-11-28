@@ -202,11 +202,34 @@ final class NowPlaying {
                 act.push(new BrowseScreen(s.artistId, "", s.artist));
             }
         });
+        for (int id : new int[]{R.id.np_queue_save, R.id.np_queue_cache, R.id.np_queue_clear}) {
+            Ui.tint((ImageView) container.findViewById(id), IDLE);
+        }
         container.findViewById(R.id.np_queue_clear).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                final PlayerService p = act.player();
+                if (p == null || p.queueSnapshot().size() <= p.queuePosition() + 1) return;
+                Ui.dialog(act).setMessage(R.string.clear_queue_q)
+                        .setPositiveButton(R.string.clear_queue, new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                p.clearUpcoming();
+                            }
+                        }).setNegativeButton(R.string.cancel, null).show();
+            }
+        });
+        container.findViewById(R.id.np_queue_save).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
                 PlayerService p = act.player();
-                if (p != null) p.clearUpcoming();
+                if (p != null && !p.queueSnapshot().isEmpty()) act.actions().addToPlaylist(p.queueSnapshot());
+            }
+        });
+        container.findViewById(R.id.np_queue_cache).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                act.actions().cacheQueue();
             }
         });
 

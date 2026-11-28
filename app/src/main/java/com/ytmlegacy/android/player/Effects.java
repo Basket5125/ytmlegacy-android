@@ -18,6 +18,8 @@ public final class Effects {
     private Equalizer eq;
     private BassBoost bass;
     private Virtualizer virt;
+    /** android.media.audiofx.LoudnessEnhancer (Android 4.4+), kept as Object for older systems. */
+    private Object loud;
 
     /** What the device's equalizer offers, for the settings screen. */
     public static final class Info {
@@ -47,11 +49,13 @@ public final class Effects {
         } catch (Throwable e) {
             Log.i(TAG, "no virtualizer: " + e);
         }
+        if (android.os.Build.VERSION.SDK_INT >= Prefs.BOOST_MIN_SDK) fx.loud = Kitkat.create(session);
         fx.apply(prefs);
         return fx;
     }
 
     void apply(Prefs prefs) {
+        if (loud != null) Kitkat.apply(loud, prefs.boost() ? prefs.boostPercent() : 100);
         boolean on = prefs.eqEnabled();
         try {
             if (eq != null) {
@@ -95,7 +99,44 @@ public final class Effects {
         }
     }
 
+    /** Volume boost; separate so older Android never loads the class. */
+    @android.annotation.TargetApi(19)
+    private static final class Kitkat {
+        static Object create(int session) {
+            try {
+                return new android.media.audiofx.LoudnessEnhancer(session);
+            } catch (Throwable e) {
+                Log.i(TAG, "no loudness enhancer: " + e);
+                return null;
+            }
+        }
+
+        static void apply(Object o, int percent) {
+            try {
+                android.media.audiofx.LoudnessEnhancer l = (android.media.audiofx.LoudnessEnhancer) o;
+                if (percent <= 100) {
+                    l.setEnabled(false);
+                } else {
+                    // Percent of loudness as gain: 200 % = +6 dB = 602 millibels.
+                    l.setTargetGain((int) Math.round(2000 * Math.log10(percent / 100.0)));
+                    l.setEnabled(true);
+                }
+            } catch (Throwable e) {
+                Log.w(TAG, "loudness enhancer: " + e);
+            }
+        }
+
+        static void release(Object o) {
+            try {
+                ((android.media.audiofx.LoudnessEnhancer) o).release();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     void release() {
+        if (loud != null) Kitkat.release(loud);
+        loud = null;
         try {
             if (eq != null) eq.release();
         } catch (Throwable ignored) {

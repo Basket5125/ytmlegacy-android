@@ -8,7 +8,7 @@
     android:paddingLeft="14dp"
     android:paddingRight="10dp">
 
-    <ImageView
+    <com.ytmlegacy.android.ui.FixedImageView
         android:id="@+id/action_icon"
         android:layout_width="40dp"
         android:layout_height="40dp"

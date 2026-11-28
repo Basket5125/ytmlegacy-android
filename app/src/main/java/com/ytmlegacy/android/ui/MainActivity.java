@@ -52,7 +52,7 @@ public final class MainActivity extends Activity implements PlayerService.Listen
     private final List<List<Screen>> stacks = new ArrayList<List<Screen>>();
     private int tab = -1;
     private TextView[] tabViews;
-    private FrameLayout content;
+    private PagerLayout content;
     private TextView barTitle;
     private EditText barSearch;
     private View barUp;
@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements PlayerService.Listen
         actions = new Actions(this);
         csv = new CsvUi(this);
 
-        content = (FrameLayout) findViewById(R.id.content);
+        content = (PagerLayout) findViewById(R.id.content);
         barTitle = (TextView) findViewById(R.id.bar_title);
         barSearch = (EditText) findViewById(R.id.bar_search);
         barUp = findViewById(R.id.bar_up);
@@ -196,6 +196,7 @@ public final class MainActivity extends Activity implements PlayerService.Listen
             findViewById(R.id.np).setBackgroundColor(0xFF000000);
             if (Build.VERSION.SDK_INT >= 21) Lollipop.blackNavigationBar(this);
         }
+        npOrientation = getResources().getConfiguration().orientation;
         nowPlaying = new NowPlaying(this, npContainer);
         npContainer.setListener(new DragDownLayout.Listener() {
             @Override
@@ -224,6 +225,26 @@ public final class MainActivity extends Activity implements PlayerService.Listen
         super.onConfigurationChanged(newConfig);
         // Before Android 4.2 the language is set on the shared resources, which a rotation resets.
         if (Build.VERSION.SDK_INT < 17) com.ytmlegacy.android.data.Lang.wrap(this);
+        if (newConfig.orientation != npOrientation) {
+            npOrientation = newConfig.orientation;
+            rebuildNowPlaying();
+        }
+    }
+
+    /** Orientation of the Now Playing layout in use (the activity handles rotation itself). */
+    private int npOrientation;
+
+    /** Swaps in the Now Playing layout of the new orientation, keeping what it showed. */
+    private void rebuildNowPlaying() {
+        boolean queue = nowPlaying.queueShown();
+        npContainer.removeAllViews();
+        getLayoutInflater().inflate(R.layout.now_playing, npContainer, true);
+        if (isOledTheme(this)) findViewById(R.id.np).setBackgroundColor(0xFF000000);
+        nowPlaying = new NowPlaying(this, npContainer);
+        if (npContainer.isOpen()) {
+            nowPlaying.update();
+            if (queue) nowPlaying.toggleQueue();
+        }
     }
 
     @Override
@@ -685,10 +706,15 @@ public final class MainActivity extends Activity implements PlayerService.Listen
 
     private void show(Screen s) {
         if (s == null) return;
-        content.removeAllViews();
         View v = s.view(getLayoutInflater(), content);
-        if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
-        content.addView(v);
+        if (v.getParent() == content) {
+            // Swiped in beside the old page: it stays where it is, without a new layout.
+            content.keepOnly(v);
+        } else {
+            content.keepOnly(null);
+            if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
+            content.addView(v);
+        }
         List<Screen> stack = stacks.get(tab);
         boolean deep = stack.size() > 1;
         barUp.setVisibility(deep ? View.VISIBLE : View.GONE);
@@ -806,51 +832,107 @@ public final class MainActivity extends Activity implements PlayerService.Listen
     private boolean swiping;
     private android.view.VelocityTracker swipeVelocity;
 
+    /** Dragging the mini player up pulls Now Playing open under the finger. */
+    private boolean miniCandidate;
+    private boolean miniDragging;
+    /** Finger y minus the panel top it holds. */
+    private float miniStartY;
+
     /**
-     * A horizontal swipe over the page switches to the neighbouring tab, unless it starts on
-     * something that scrolls sideways itself (carousels, sliders, filter chips).
+     * A horizontal swipe over the page drags it aside and the neighbouring tab's page in with
+     * it, unless it starts on something that scrolls sideways itself (carousels, sliders, chips).
      */
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         int action = ev.getAction() & android.view.MotionEvent.ACTION_MASK;
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
+            content.finishSettle(); // a glide still running ends where it was going
             swiping = false;
+            miniDragging = false;
             swipeX = ev.getRawX();
             swipeY = ev.getRawY();
             swipeCandidate = tab >= 0 && !npContainer.isOpen() && inside(content, ev)
                     && !scrollsSideways(content, (int) ev.getRawX(), (int) ev.getRawY());
+            miniCandidate = !npContainer.isOpen() && mini.getVisibility() == View.VISIBLE && inside(mini, ev)
+                    && player != null && player.current() != null;
             if (swipeVelocity != null) swipeVelocity.recycle();
-            swipeVelocity = swipeCandidate ? android.view.VelocityTracker.obtain() : null;
+            swipeVelocity = swipeCandidate || miniCandidate ? android.view.VelocityTracker.obtain() : null;
+        }
+        if (miniCandidate && swipeVelocity != null) {
+            swipeVelocity.addMovement(ev);
+            float dy = ev.getRawY() - swipeY;
+            if (!miniDragging && action == android.view.MotionEvent.ACTION_MOVE) {
+                if (-dy > slop && -dy > Math.abs(ev.getRawX() - swipeX) * 1.5f) {
+                    miniDragging = true;
+                    // The panel's top starts at the mini player's top edge and moves with the finger.
+                    int[] m = new int[2];
+                    int[] r = new int[2];
+                    mini.getLocationOnScreen(m);
+                    findViewById(R.id.root).getLocationOnScreen(r);
+                    miniStartY = ev.getRawY() - (m[1] - r[1]);
+                    cancelChildren(ev);
+                    hideKeyboard(barSearch);
+                    nowPlaying.update();
+                    nowPlaying.queueChanged();
+                    npContainer.beginPeek();
+                } else if (Math.abs(ev.getRawX() - swipeX) > slop * 2) {
+                    miniCandidate = false;
+                }
+            }
+            if (miniDragging) {
+                npContainer.peekTo((int) (ev.getRawY() - miniStartY));
+                if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    swipeVelocity.computeCurrentVelocity(1000);
+                    npContainer.endPeek(action == android.view.MotionEvent.ACTION_UP
+                            ? swipeVelocity.getYVelocity() : Float.MAX_VALUE);
+                    miniDragging = false;
+                    miniCandidate = false;
+                }
+                return true;
+            }
         }
         if (swipeCandidate && swipeVelocity != null) {
             swipeVelocity.addMovement(ev);
             float dx = ev.getRawX() - swipeX;
             float dy = ev.getRawY() - swipeY;
-            int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
             if (!swiping && action == android.view.MotionEvent.ACTION_MOVE) {
                 if (Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 2) {
                     swiping = true;
+                    swipeX = ev.getRawX(); // the page follows from here, without a jump
+                    dx = 0;
                     // The page stops whatever the finger had started there (row press, scroll).
-                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
-                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
+                    cancelChildren(ev);
                 } else if (Math.abs(dy) > slop * 2) {
                     swipeCandidate = false; // a vertical scroll
                 }
             }
             if (swiping) {
-                if (action == android.view.MotionEvent.ACTION_UP) {
-                    swipeVelocity.computeCurrentVelocity(1000);
-                    float vx = swipeVelocity.getXVelocity();
-                    float fling = 600 * getResources().getDisplayMetrics().density;
-                    boolean far = Math.abs(dx) > content.getWidth() * 0.18f;
-                    if ((far || Math.abs(vx) > fling) && Math.signum(vx == 0 ? dx : vx) == Math.signum(dx)) {
-                        int next = tab + (dx < 0 ? 1 : -1);
-                        if (next >= 0 && next < TABS) selectTab(next);
-                    }
-                }
+                int w = Math.max(1, content.getWidth());
+                int side = dx < 0 ? 1 : -1;
+                int neighbour = tab + side;
+                boolean has = neighbour >= 0 && neighbour < TABS;
+                int x = (int) -dx;
+                if (x != 0 && has) ensureSide(side, neighbour);
+                // No tab on that side: the page gives a little and springs back.
+                if (!has) x = (int) Math.signum(x) * Math.min(w / 10, Math.abs(x) / 3);
+                content.scrollTo(Math.max(-w, Math.min(w, x)), 0);
                 if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    int target = 0;
+                    if (action == android.view.MotionEvent.ACTION_UP && has) {
+                        swipeVelocity.computeCurrentVelocity(1000);
+                        float vx = swipeVelocity.getXVelocity();
+                        float fling = 500 * getResources().getDisplayMetrics().density;
+                        boolean flung = Math.abs(vx) > fling;
+                        if (flung ? Math.signum(vx) == Math.signum(dx) : Math.abs(dx) > w * 0.4f) target = side;
+                    }
+                    final int to = tab + target;
+                    content.settle(target * w, new Runnable() {
+                        @Override
+                        public void run() {
+                            finishPaging(to);
+                        }
+                    });
                     swiping = false;
                     swipeCandidate = false;
                 }
@@ -858,6 +940,38 @@ public final class MainActivity extends Activity implements PlayerService.Listen
             }
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    /** Ends what a touch had started in the views (a press, a scroll), now that it is ours. */
+    private void cancelChildren(android.view.MotionEvent ev) {
+        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+    }
+
+    /** Puts the top page of tab {@code index} beside the current page, for a swipe. */
+    private void ensureSide(int side, int index) {
+        if (content.side(side) != null) return;
+        List<Screen> stack = stacks.get(index);
+        if (stack.isEmpty()) {
+            Screen s = root(index);
+            s.attach(this);
+            stack.add(s);
+        }
+        Screen s = stack.get(stack.size() - 1);
+        content.addSide(s.view(getLayoutInflater(), content), side);
+        s.onPeek();
+    }
+
+    /** A swipe came to rest on tab {@code index} (or back on the same one). */
+    private void finishPaging(int index) {
+        if (index == tab || index < 0 || index >= TABS) {
+            Screen s = top();
+            content.keepOnly(s == null ? null : s.getView());
+            return;
+        }
+        selectTabNow(index);
     }
 
     private static boolean inside(View v, android.view.MotionEvent ev) {

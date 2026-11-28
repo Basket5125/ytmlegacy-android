@@ -29,6 +29,9 @@ public abstract class Screen {
 
     public void onShown() { }
 
+    /** The page slides into view beside the current one (a swipe between tabs has begun). */
+    public void onPeek() { }
+
     public void onHidden() { }
 
     public void onDestroy() {

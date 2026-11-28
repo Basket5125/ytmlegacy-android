@@ -98,7 +98,7 @@
             android:layout_height="1px"
             android:background="?attr/ytmDivider" />
 
-        <FrameLayout
+        <com.ytmlegacy.android.ui.PagerLayout
             android:id="@+id/content"
             android:layout_width="match_parent"
             android:layout_height="0dp"

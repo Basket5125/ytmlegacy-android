@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The queue panel of Now Playing (shared by the portrait and landscape layouts). -->
+<com.ytmlegacy.android.ui.RevealLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/np_queue_panel"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_marginTop="52dp"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:id="@+id/np_queue_body"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F70D1217"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="16dp">
+
+            <TextView
+                android:id="@+id/np_queue_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="@string/up_next"
+                android:textColor="@color/holo_blue"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/np_queue_save"
+                android:layout_width="44dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/round_button_bg"
+                android:contentDescription="@string/queue_save"
+                android:src="@drawable/ic_playlist_add" />
+
+            <ImageButton
+                android:id="@+id/np_queue_cache"
+                android:layout_width="44dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/round_button_bg"
+                android:contentDescription="@string/queue_cache"
+                android:src="@drawable/ic_cache" />
+
+            <ImageButton
+                android:id="@+id/np_queue_clear"
+                android:layout_width="44dp"
+                android:layout_height="match_parent"
+                android:layout_marginRight="4dp"
+                android:background="@drawable/round_button_bg"
+                android:contentDescription="@string/clear_queue"
+                android:src="@drawable/ic_delete" />
+        </LinearLayout>
+
+        <com.ytmlegacy.android.ui.DragSortListView
+            android:id="@+id/np_queue_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:cacheColorHint="#00000000"
+            android:divider="#22FFFFFF"
+            android:dividerHeight="1px" />
+    </LinearLayout>
+</com.ytmlegacy.android.ui.RevealLayout>

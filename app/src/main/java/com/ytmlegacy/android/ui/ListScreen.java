@@ -81,6 +81,11 @@ public abstract class ListScreen extends Screen implements Rows.Callbacks {
     }
 
     @Override
+    public void onPeek() {
+        if (!loaded && !busy) reload();
+    }
+
+    @Override
     public void onShown() {
         if (!loaded && !busy) reload();
         else adapter.setPlaying(act.playingId());

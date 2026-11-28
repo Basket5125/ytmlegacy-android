@@ -114,6 +114,23 @@ public final class SettingsScreen extends Screen {
                         changed();
                     }
                 });
+        boolean boostOk = Build.VERSION.SDK_INT >= Prefs.BOOST_MIN_SDK;
+        toggle(act.getString(R.string.set_boost), act.getString(R.string.set_boost_sum), prefs.boost(), boostOk,
+                boostOk ? null : act.getString(R.string.requires_android, "4.4"), new Toggled() {
+                    public void toggled(boolean on) {
+                        prefs.setBoost(on);
+                        changed();
+                    }
+                });
+        if (boostOk && prefs.boost()) {
+            slider(act.getString(R.string.set_boost_level, prefs.boostPercent()), 105, 200, prefs.boostPercent(),
+                    new Slid() {
+                        public void slid(int v, TextView label) {
+                            prefs.setBoostPercent(v);
+                            label.setText(act.getString(R.string.set_boost_level, v));
+                        }
+                    });
+        }
         action(act.getString(R.string.set_equalizer), act.getString(R.string.set_equalizer_sum), new Runnable() {
             public void run() {
                 act.push(new EqualizerScreen());
@@ -236,7 +253,8 @@ public final class SettingsScreen extends Screen {
                 });
 
         header(R.string.set_look);
-        String[] langNames = {act.getString(R.string.lang_system), "English", "Polski"};
+        String[] langNames = com.ytmlegacy.android.data.Lang.NAMES.clone();
+        langNames[0] = act.getString(R.string.lang_system);
         int langIndex = indexOf(com.ytmlegacy.android.data.Lang.CODES, prefs.appLanguage());
         choice(act.getString(R.string.set_app_language), langNames, Math.max(0, langIndex), null, null, null,
                 new Chosen() {
@@ -312,6 +330,13 @@ public final class SettingsScreen extends Screen {
                     public void chosen(int i) {
                         prefs.setRegion(REGIONS[i]);
                         build();
+                    }
+                });
+
+        toggle(act.getString(R.string.set_search_videos), act.getString(R.string.set_search_videos_sum),
+                prefs.searchVideos(), true, null, new Toggled() {
+                    public void toggled(boolean on) {
+                        prefs.setSearchVideos(on);
                     }
                 });
 

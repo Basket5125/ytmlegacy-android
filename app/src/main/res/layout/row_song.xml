@@ -8,7 +8,7 @@
     android:orientation="horizontal"
     android:paddingLeft="10dp">
 
-    <ImageView
+    <com.ytmlegacy.android.ui.FixedImageView
         android:id="@+id/row_thumb"
         android:layout_width="@dimen/row_thumb"
         android:layout_height="@dimen/row_thumb"

@@ -95,12 +95,47 @@ public class DragDownLayout extends FrameLayout {
         requestLayout();
     }
 
+    /**
+     * Starts opening under a finger (the mini player dragged up): the panel comes in from below
+     * the screen and follows {@link #peekTo} until {@link #endPeek}.
+     */
+    public void beginPeek() {
+        removeCallbacks(step);
+        scroller = null;
+        closing = false;
+        if (getVisibility() != VISIBLE) {
+            offset = h();
+            setVisibility(VISIBLE);
+        }
+    }
+
+    /** The panel's top at {@code y} pixels from the top. */
+    public void peekTo(int y) {
+        setOffset(y);
+    }
+
+    public int peekOffset() {
+        return offset;
+    }
+
+    /** The finger let go: opens, or slides back down, by distance and speed. */
+    public void endPeek(float velocityY) {
+        if (velocityY < -minFling || (offset < h() * 3 / 4 && velocityY < minFling)) {
+            animateTo(0, new DecelerateInterpolator(1.6f), 260);
+            if (listener != null) listener.onOpened();
+        } else {
+            closing = true;
+            animateTo(h(), new AccelerateInterpolator(1.2f), 220);
+        }
+    }
+
     private void animateTo(int target, android.view.animation.Interpolator interpolator, int ms) {
         scroller = new Scroller(getContext(), interpolator);
         int distance = Math.abs(target - offset);
         int h = Math.max(1, h());
         int duration = Math.max(120, ms * distance / h);
         scroller.startScroll(0, offset, 0, target - offset, duration);
+        removeCallbacks(step);
         post(step);
     }
 

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">YTM Legacy</string>
     <string name="tab_home">Główna</string>
     <string name="tab_explore">Odkrywaj</string>
     <string name="tab_library">Biblioteka</string>
@@ -240,4 +239,20 @@
         <item quantity="many">%d odtworzeń</item>
         <item quantity="other">%d odtworzenia</item>
     </plurals>
+    <string name="queue_save">Zapisz kolejkę jako playlistę</string>
+    <string name="queue_cache">Zapisz całą kolejkę w pamięci podręcznej</string>
+    <string name="queue_cache_q">Zapisać %1$d utworów (ok. %2$s) w pamięci podręcznej, żeby startowały od razu i grały bez internetu?</string>
+    <string name="queue_cache_big">Kolejka jest większa niż pamięć podręczna (%s): najstarsze utwory z niej zostaną usunięte. Rozmiar możesz zwiększyć w ustawieniach.</string>
+    <string name="queue_cache_off">Pamięć podręczna jest wyłączona. Włączyć ją i zapisać kolejkę?</string>
+    <string name="enable">Włącz</string>
+    <string name="queue_caching">Zapisywanie %d utworów…</string>
+    <string name="queue_cached">W pamięci podręcznej: %d utworów</string>
+    <string name="clear_queue_q">Usunąć z kolejki wszystkie utwory po bieżącym?</string>
+    <string name="set_search_videos">Teledyski w wyszukiwaniu</string>
+    <string name="set_search_videos_sum">Wyłączone: wyszukiwanie pokazuje utwory, albumy, wykonawców i playlisty</string>
+    <string name="set_boost" formatted="false">Głośność powyżej 100%</string>
+    <string name="set_boost_sum">Głośniej niż maksimum systemu; słabe głośniki mogą trzeszczeć</string>
+    <string name="set_boost_level">Głośność: %d %%</string>
+    <string name="sleep_whole_songs">Kończ na całym utworze</string>
+    <string name="sleep_whole_songs_sum">Żaden utwór nie jest ucinany: ostatni mieszczący się w czasie gra do końca</string>
 </resources>

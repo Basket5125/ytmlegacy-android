@@ -156,7 +156,8 @@ public final class Prefs {
     public int theme() { return p.getInt("theme", THEME_DARK); }
     public void setTheme(int v) { put("theme", v); }
     /** UI language: "" = the phone's, else "en"/"pl". */
-    public String appLanguage() { return p.getString("app_lang", ""); }
+    /** UI language code; English unless chosen otherwise ("" = the phone's language). */
+    public String appLanguage() { return p.getString("app_lang", "en"); }
     public void setAppLanguage(String v) { put("app_lang", v); }
 
     /** Cover-art sharpness: 0 low, 1 normal, 2 high, 3 maximum. */
@@ -177,6 +178,22 @@ public final class Prefs {
     /** The song last played, for the widget before the player has started. */
     public String lastSong() { return p.getString("last_song", ""); }
     public void setLastSong(String json) { put("last_song", json); }
+
+    /** Music videos in search results (off: songs only, the way YouTube Music's app shows them). */
+    public boolean searchVideos() { return p.getBoolean("search_videos", false); }
+    public void setSearchVideos(boolean v) { put("search_videos", v); }
+
+    /** Volume above 100% (LoudnessEnhancer, Android 4.4+). */
+    public static final int BOOST_MIN_SDK = 19;
+    public boolean boost() { return p.getBoolean("boost", false); }
+    public void setBoost(boolean v) { put("boost", v); }
+    /** Loudness in percent while boosting, 105–200. */
+    public int boostPercent() { return p.getInt("boost_pct", 150); }
+    public void setBoostPercent(int v) { put("boost_pct", v); }
+
+    /** Sleep timer: stop on whole songs (remembered between uses). */
+    public boolean sleepWholeSongs() { return p.getBoolean("sleep_whole", true); }
+    public void setSleepWholeSongs(boolean v) { put("sleep_whole", v); }
 
     public int startTab() { return p.getInt("start_tab", 0); }
     public void setStartTab(int v) { put("start_tab", v); }

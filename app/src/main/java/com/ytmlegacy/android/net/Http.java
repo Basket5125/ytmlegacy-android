@@ -99,6 +99,45 @@ public final class Http {
     }
 
     /**
+     * GET straight into a file (images): no copies of the whole answer in memory, which on
+     * Android 4.x and older made the garbage collector stop the UI while covers loaded.
+     */
+    public static void download(String url, java.io.File dest, int connectMs, int readMs, int maxBytes)
+            throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestProperty("User-Agent", BROWSER_UA);
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                Log.i(TAG, "GET " + shortUrl(url) + " -> " + status);
+                throw new StatusException(status, "HTTP " + status + " " + shortUrl(url));
+            }
+            InputStream in = decode(conn, conn.getInputStream());
+            java.io.OutputStream out = new java.io.FileOutputStream(dest);
+            try {
+                byte[] buffer = new byte[8192];
+                long total = 0;
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                    total += n;
+                    if (maxBytes > 0 && total > maxBytes) throw new IOException("answer too large");
+                }
+            } finally {
+                out.close();
+                in.close();
+            }
+        } catch (IOException e) {
+            dest.delete();
+            if (conn != null) conn.disconnect();
+            throw e;
+        }
+    }
+
+    /**
      * Opens bytes {@code start}..{@code end} (inclusive; end &lt; 0 = to the end) of a media URL.
      * The caller reads and closes the stream. Throws {@link StatusException} on 4xx/5xx.
      */

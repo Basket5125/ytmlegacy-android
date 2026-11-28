@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">YTM Legacy</string>
+    <string name="app_name" translatable="false">YTM Legacy</string>
     <string name="tab_home">Home</string>
     <string name="tab_explore">Explore</string>
     <string name="tab_library">Library</string>
@@ -236,4 +236,20 @@
         <item quantity="one">%d play</item>
         <item quantity="other">%d plays</item>
     </plurals>
+    <string name="queue_save">Save queue as playlist</string>
+    <string name="queue_cache">Keep the whole queue in the cache</string>
+    <string name="queue_cache_q">Store %1$d songs (about %2$s) in the cache, so they start at once and play without the internet?</string>
+    <string name="queue_cache_big">The queue is bigger than the cache (%s): the oldest songs in it will be removed. You can enlarge the cache in Settings.</string>
+    <string name="queue_cache_off">The cache is turned off. Turn it on and store the queue?</string>
+    <string name="enable">Turn on</string>
+    <string name="queue_caching">Caching %d songs…</string>
+    <string name="queue_cached">%d songs are in the cache</string>
+    <string name="clear_queue_q">Remove all songs after the current one from the queue?</string>
+    <string name="set_search_videos">Music videos in search</string>
+    <string name="set_search_videos_sum">Off: search shows songs, albums, artists and playlists</string>
+    <string name="set_boost" formatted="false">Volume above 100%</string>
+    <string name="set_boost_sum">Louder than the system maximum; can distort quiet speakers</string>
+    <string name="set_boost_level">Volume: %d %%</string>
+    <string name="sleep_whole_songs">End on a whole song</string>
+    <string name="sleep_whole_songs_sum">No song is cut off: the last one that fits is played to the end</string>
 </resources>

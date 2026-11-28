@@ -12,7 +12,6 @@ import com.ytmlegacy.android.R;
 import com.ytmlegacy.android.net.Http;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -42,7 +41,7 @@ public final class Images {
     private final long memoryLimit;
     private long memoryUsed;
     private final LinkedHashMap<String, Bitmap> memory = new LinkedHashMap<String, Bitmap>(64, 0.75f, true);
-    /** LIFO: the images just scrolled into view load first. */
+    /** LIFO: the images just scrolled into view load first; images for later go last. */
     private final ExecutorService pool;
 
     private Images(Context context) {
@@ -57,7 +56,7 @@ public final class Images {
         pool = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>() {
             @Override
             public boolean offer(Runnable r) {
-                return super.offerFirst(r);
+                return r instanceof Later ? super.offerLast(r) : super.offerFirst(r);
             }
         });
     }
@@ -120,7 +119,15 @@ public final class Images {
         return url;
     }
 
-    public void load(final ImageView view, String url, final int px, final int placeholder) {
+    /** A load for something not on screen yet: it waits behind the visible ones. */
+    private interface Later extends Runnable {
+    }
+
+    public void load(ImageView view, String url, int px, int placeholder) {
+        load(view, url, px, placeholder, false);
+    }
+
+    public void load(final ImageView view, String url, final int px, final int placeholder, boolean later) {
         final String sized = sized(url, px);
         view.setTag(R.id.tag_image_url, sized);
         Bitmap cached = sized.length() == 0 ? null : fromMemory(key(sized, px));
@@ -130,7 +137,7 @@ public final class Images {
         }
         view.setImageResource(placeholder);
         if (sized.length() == 0) return;
-        pool.execute(new Runnable() {
+        final Runnable job = new Runnable() {
             @Override
             public void run() {
                 if (!sized.equals(view.getTag(R.id.tag_image_url))) return; // recycled meanwhile
@@ -139,11 +146,22 @@ public final class Images {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (sized.equals(view.getTag(R.id.tag_image_url))) view.setImageBitmap(b);
+                        if (!sized.equals(view.getTag(R.id.tag_image_url))) return;
+                        android.graphics.drawable.Drawable d = view.getDrawable();
+                        // Already showing it (asked twice: ahead of time and on screen).
+                        if (d instanceof android.graphics.drawable.BitmapDrawable
+                                && ((android.graphics.drawable.BitmapDrawable) d).getBitmap() == b) return;
+                        view.setImageBitmap(b);
                     }
                 });
             }
-        });
+        };
+        pool.execute(later ? new Later() {
+            @Override
+            public void run() {
+                job.run();
+            }
+        } : job);
     }
 
     /** Blocking load (background threads only). {@code url} may be unsized. */
@@ -170,9 +188,9 @@ public final class Images {
             if (!file.exists()) {
                 String smallerFirst = missing.contains(sized) ? smallerVideoThumb(sized) : null;
                 if (smallerFirst != null) return loadSync(smallerFirst, px);
-                byte[] data;
+                File tmp = new File(file.getPath() + "." + Thread.currentThread().getId() + ".tmp");
                 try {
-                    data = Http.get(sized, null, 8000, 15000, 4 * 1024 * 1024);
+                    Http.download(sized, tmp, 8000, 15000, 4 * 1024 * 1024);
                 } catch (Http.StatusException e) {
                     // Not every video has its large thumbnails: step down a size.
                     String smaller = e.status == 404 ? smallerVideoThumb(sized) : null;
@@ -182,20 +200,17 @@ public final class Images {
                     if (fallback != null) toMemory(key, fallback);
                     return fallback;
                 }
-                File tmp = new File(file.getPath() + ".tmp");
-                FileOutputStream out = new FileOutputStream(tmp);
-                try {
-                    out.write(data);
-                } finally {
-                    out.close();
-                }
-                tmp.renameTo(file);
+                if (!tmp.renameTo(file)) tmp.delete();
                 trimDisk();
             } else {
                 file.setLastModified(System.currentTimeMillis());
             }
-            b = decode(file, px, true);
-            if (b != null && letterboxed(sized)) b = cropBars(b);
+            b = sized.contains("ytimg.com") && android.os.Build.VERSION.SDK_INT >= 10
+                    ? Region.squareOfVideo(file, px, letterboxed(sized)) : null;
+            if (b == null) {
+                b = decode(file, px, true);
+                if (b != null && letterboxed(sized)) b = cropBars(b);
+            }
             if (b != null) toMemory(key, b);
             return b;
         } catch (IOException e) {
@@ -225,6 +240,44 @@ public final class Images {
         Bitmap b = BitmapFactory.decodeFile(file.getPath(), o);
         if (b == null && deleteBroken) file.delete();
         return b;
+    }
+
+    /**
+     * A video thumbnail is shown square everywhere (cards, rows, Now Playing, lock screen), so
+     * only the middle square of the picture is decoded: about a quarter of the memory of the
+     * whole frame plus a cropped copy. That garbage made the garbage collector pause the UI while
+     * carousels of music videos ("Trending", "New music videos") scrolled in.
+     */
+    @android.annotation.TargetApi(10)
+    private static final class Region {
+        static Bitmap squareOfVideo(File file, int px, boolean bars) {
+            android.graphics.BitmapRegionDecoder d = null;
+            try {
+                d = android.graphics.BitmapRegionDecoder.newInstance(file.getPath(), false);
+                int w = d.getWidth();
+                int h = d.getHeight();
+                if (w <= 0 || h <= 0) return null;
+                int top = 0;
+                int picture = h;
+                if (bars && Math.abs(w * 3 - h * 4) <= w / 20) { // 4:3 with bars around 16:9
+                    top = h / 8;
+                    picture = h - 2 * top;
+                }
+                int side = Math.min(w, picture);
+                int left = (w - side) / 2;
+                top += (picture - side) / 2;
+                int sample = 1;
+                while (side / (sample * 2) >= px) sample *= 2;
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inSampleSize = sample;
+                o.inPreferredConfig = px <= 720 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+                return d.decodeRegion(new android.graphics.Rect(left, top, left + side, top + side), o);
+            } catch (Exception e) {
+                return null; // the whole-frame path below tries again
+            } finally {
+                if (d != null) d.recycle();
+            }
+        }
     }
 
     /** YouTube's 4:3 video thumbnails carry black bars around a 16:9 picture. */
